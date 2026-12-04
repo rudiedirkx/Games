@@ -720,6 +720,8 @@ console.log('cheat: count', res.count, res.aborted ? '(aborted)' : '');
 				localStorage.removeItem('slitherAutoSave');
 				if (this.realLevel) {
 					this.markCompleted();
+					this.createGame();
+					$('#level').value = this.levelNum;
 				}
 			}
 		});
@@ -849,10 +851,13 @@ console.log('cheat: count', res.count, res.aborted ? '(aborted)' : '');
 	}
 
 	createGame() {
+		const done = this.parseCompleted();
 		const html = Object.keys(Slither.LEVELS).map(difc => {
 			const T = Slither.LEVELS[difc].length;
+			const set = done[difc];
 			return `<optgroup label="${difc}">` + Slither.LEVELS[difc].map((x, n) => {
-				return `<option value="${difc}-${n}">${difc} ${n+1} / ${T}</option>`;
+				const mark = set && set.has(n) ? ' ✓' : '';
+				return `<option value="${difc}-${n}">${difc} ${n+1} / ${T}${mark}</option>`;
 			}).join('') + '</optgroup>';
 		}).join('');
 		$('#level').setHTML(html);
