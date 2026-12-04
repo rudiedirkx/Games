@@ -109,6 +109,9 @@ class Slither extends CanvasGame {
 		this.enableds = [];
 		this.disableds = [];
 		this.realLevel = false;
+		this.cheated = false;
+		this.cheatConns = new Set();
+		this.hintConn = null;
 
 		// Drawing cache
 		this.roundedCorners = [];
@@ -143,12 +146,22 @@ class Slither extends CanvasGame {
 		this.roundedCorners = [];
 
 		this.drawGrid();
+		this.drawHintHighlight();
 		this.drawEnableds();
 		this.drawRoundedCorners();
 		this.drawDots();
 		this.drawNumbers();
 
 		// this.drawConnectorCenters();
+	}
+
+	drawHintHighlight() {
+		if (!this.hintConn) {
+			return;
+		}
+		const from = this.scale(this.hintConn.from);
+		const to = this.scale(this.hintConn.to);
+		this.drawLine(from, to, {color: 'rgba(255, 140, 0, 0.2)', width: 20});
 	}
 
 	drawConnectorCenters() {
@@ -655,38 +668,70 @@ console.log(this.builder);
 	cheat() {
 		const map = this.conditionsToMap();
 		const clues = SlitherSolver.cluesFromMap(map, this.width, this.height);
-		const solver = new SlitherSolver(clues, this.width, this.height);
-		const res = solver.countSolutions(1);
-console.log('cheat: count', res.count, res.aborted ? '(aborted)' : '');
-		if (!res.first) {
+		const deducer = new SlitherDeducer(clues, this.width, this.height);
+		const player = this.playerState(deducer);
+
+		const hint = deducer.findHint(player);
+console.log('cheat', hint);
+		if (!hint) {
 			return false;
 		}
 
-		const want = new Set();
-		for (const e of solver.onEdges(res.first)) {
-			const orient = e.type === 'h' ? 'hor' : 'ver';
-			want.add(orient + ':' + e.x + ',' + e.y);
+		const conn = this.connectorForEdge(deducer.model.edges[hint.edge]);
+		if (!conn) {
+			return false;
 		}
-		const have = new Set();
+		this.cheated = true;
+		this.setConnector(conn, hint.value);
+		this.hintConn = conn;
+		this.changed = true;
+		return true;
+	}
+
+	playerState(deducer) {
+		const state = deducer.emptyState();
 		for (const conn of this.enableds) {
-			have.add(this.connKey(conn));
+			const id = deducer.edgeId(conn.orient, conn.x, conn.y);
+			state[id] = 1;
 		}
+		for (const conn of this.disableds) {
+			const id = deducer.edgeId(conn.orient, conn.x, conn.y);
+			state[id] = 0;
+		}
+		return state;
+	}
 
+	connectorForEdge(edge) {
+		const orient = edge.type === 'h' ? 'hor' : 'ver';
+		const key = orient + ':' + edge.x + ',' + edge.y;
 		for (const conn of this.connectors) {
-			const key = this.connKey(conn);
-			const shouldBeOn = want.has(key);
-			const currentlyOn = have.has(key);
-			if (shouldBeOn === currentlyOn) {
-				continue;
+			if (this.connKey(conn) === key) {
+				return conn;
 			}
-			if (shouldBeOn && this.disableds.includes(conn)) {
-				this.toggleDisabled(conn);
-			}
-			this.toggleEnabled(conn);
-			return true;
 		}
+		return null;
+	}
 
-		return false;
+	setConnector(conn, value) {
+		const isOn = this.enableds.includes(conn);
+		const isOff = this.disableds.includes(conn);
+		if (value === 1) {
+			if (isOff) {
+				this.toggleDisabled(conn, false);
+			}
+			if (!isOn) {
+				this.toggleEnabled(conn, false);
+			}
+		}
+		else {
+			if (isOn) {
+				this.toggleEnabled(conn, false);
+			}
+			if (!isOff) {
+				this.toggleDisabled(conn, false);
+			}
+		}
+		this.cheatConns.add(conn);
 	}
 
 	setLevelNum(lvl) {
@@ -694,7 +739,7 @@ console.log('cheat: count', res.count, res.aborted ? '(aborted)' : '');
 		$('#level').value = lvl;
 	}
 
-	toggleXabled(conn, inList, checkList) {
+	toggleXabled(conn, inList, checkList, human = true) {
 		if (this[checkList].includes(conn)) return;
 
 		const i = this[inList].indexOf(conn);
@@ -705,20 +750,24 @@ console.log('cheat: count', res.count, res.aborted ? '(aborted)' : '');
 			this[inList].push(conn);
 		}
 
-		if (this.realLevel) {
+		if (human) {
+			this.cheatConns.delete(conn);
+			this.hintConn = null;
+		}
+		if (this.realLevel && human) {
 			localStorage.setItem('slitherAutoSave', this.levelNum + '-' + this.exportBoard());
 		}
 
 		this.changed = true;
 	}
 
-	toggleEnabled(conn) {
-		this.toggleXabled(conn, 'enableds', 'disableds');
+	toggleEnabled(conn, human = true) {
+		this.toggleXabled(conn, 'enableds', 'disableds', human);
 		this.startWinCheck(200).then(() => {
 			if (this.m_bGameOver) {
 				this.changed = true;
 				localStorage.removeItem('slitherAutoSave');
-				if (this.realLevel) {
+				if (this.realLevel && !this.cheated) {
 					this.markCompleted();
 					this.createGame();
 					$('#level').value = this.levelNum;
@@ -727,18 +776,24 @@ console.log('cheat: count', res.count, res.aborted ? '(aborted)' : '');
 		});
 	}
 
-	toggleDisabled(conn) {
-		this.toggleXabled(conn, 'disableds', 'enableds');
+	toggleDisabled(conn, human = true) {
+		this.toggleXabled(conn, 'disableds', 'enableds', human);
 	}
 
 	exportBoard() {
 		const board = (new Array((this.width + 1) * (this.height + 1) - 1)).fill(0);
 
 		this.enableds.forEach(conn => {
+			if (this.cheatConns.has(conn)) {
+				return;
+			}
 			const i = (this.width + 1) * conn.y + conn.x;
 			board[i] += conn.enabledBits;
 		});
 		this.disableds.forEach(conn => {
+			if (this.cheatConns.has(conn)) {
+				return;
+			}
 			const i = (this.width + 1) * conn.y + conn.x;
 			board[i] += conn.disabledBits;
 		});
@@ -1470,5 +1525,341 @@ class SlitherSolver {
 			}
 		}
 		return edges;
+	}
+}
+
+class SlitherDeducer {
+	constructor(clues, width, height) {
+		this.width = width;
+		this.height = height;
+		this.clues = clues;
+		this.model = SlitherSolver.buildModel(width, height);
+
+		this.vertexEdges = [];
+		for (let v = 0; v < this.model.vertexCount; v++) {
+			this.vertexEdges.push([]);
+		}
+		this.cellEdges = [];
+		for (let c = 0; c < this.model.cellCount; c++) {
+			this.cellEdges.push([]);
+		}
+		for (const e of this.model.edges) {
+			this.vertexEdges[e.v1].push(e.id);
+			this.vertexEdges[e.v2].push(e.id);
+			for (const c of e.cells) {
+				this.cellEdges[c].push(e.id);
+			}
+		}
+
+		this.positionOrder = this.makePositionOrder();
+	}
+
+	edgeMid(e) {
+		if (e.type === 'h') {
+			return { x: e.x + 0.5, y: e.y };
+		}
+		return { x: e.x, y: e.y + 0.5 };
+	}
+
+	makePositionOrder() {
+		const mids = this.model.edges.map(e => this.edgeMid(e));
+		const ids = this.model.edges.map(e => e.id);
+		ids.sort((a, b) => {
+			if (mids[a].y !== mids[b].y) {
+				return mids[a].y - mids[b].y;
+			}
+			return mids[a].x - mids[b].x;
+		});
+		return ids;
+	}
+
+	emptyState() {
+		const state = new Int8Array(this.model.edges.length);
+		state.fill(-1);
+		return state;
+	}
+
+	edgeId(orient, x, y) {
+		const type = orient === 'hor' ? 'h' : 'v';
+		return this.model.edgeIndex[type + ':' + x + ',' + y];
+	}
+
+	findHint(player) {
+		const next = player.slice();
+		const changed = this.round(player, next);
+		if (changed === null) {
+			return null;
+		}
+		if (changed) {
+			for (const id of this.positionOrder) {
+				if (player[id] === -1 && next[id] !== -1) {
+					return { edge: id, value: next[id] };
+				}
+			}
+		}
+		return this.guessHint(player);
+	}
+
+	guessHint(player) {
+		for (const id of this.positionOrder) {
+			if (player[id] !== -1) {
+				continue;
+			}
+			for (const value of [1, 0]) {
+				const trial = player.slice();
+				trial[id] = value;
+				if (!this.propagate(trial)) {
+					return { edge: id, value: 1 - value };
+				}
+			}
+		}
+		return null;
+	}
+
+	propagate(state) {
+		for (let i = 0; i <= state.length; i++) {
+			const next = state.slice();
+			const changed = this.round(state, next);
+			if (changed === null) {
+				return false;
+			}
+			if (!changed) {
+				return true;
+			}
+			state.set(next);
+		}
+		return true;
+	}
+
+	round(src, dst) {
+		const cells = this.applyCellRules(src, dst);
+		if (cells === null) {
+			return null;
+		}
+		const vertices = this.applyVertexRules(src, dst);
+		if (vertices === null) {
+			return null;
+		}
+		const loops = this.applyLoopRule(src, dst);
+		if (loops === null) {
+			return null;
+		}
+		return cells || vertices || loops;
+	}
+
+	count(state, ids) {
+		let on = 0;
+		let unknown = 0;
+		for (const id of ids) {
+			if (state[id] === 1) {
+				on++;
+			}
+			else if (state[id] === -1) {
+				unknown++;
+			}
+		}
+		return { on, unknown };
+	}
+
+	write(src, dst, ids, value) {
+		for (const id of ids) {
+			if (src[id] !== -1) {
+				continue;
+			}
+			if (dst[id] === -1) {
+				dst[id] = value;
+			}
+			else if (dst[id] !== value) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	applyCellRules(src, dst) {
+		let changed = false;
+		for (let c = 0; c < this.cellEdges.length; c++) {
+			const clue = this.clues[c];
+			if (clue == null) {
+				continue;
+			}
+			const ids = this.cellEdges[c];
+			const counts = this.count(src, ids);
+			if (counts.on > clue || counts.on + counts.unknown < clue) {
+				return null;
+			}
+			if (counts.unknown === 0) {
+				continue;
+			}
+			let value = -1;
+			if (counts.on === clue) {
+				value = 0;
+			}
+			else if (counts.on + counts.unknown === clue) {
+				value = 1;
+			}
+			if (value === -1) {
+				continue;
+			}
+			if (!this.write(src, dst, ids, value)) {
+				return null;
+			}
+			changed = true;
+		}
+		return changed;
+	}
+
+	applyVertexRules(src, dst) {
+		let changed = false;
+		for (const ids of this.vertexEdges) {
+			const counts = this.count(src, ids);
+			if (counts.on > 2) {
+				return null;
+			}
+			if (counts.on === 1 && counts.unknown === 0) {
+				return null;
+			}
+			if (counts.unknown === 0) {
+				continue;
+			}
+			let value = -1;
+			if (counts.on === 2) {
+				value = 0;
+			}
+			else if (counts.unknown === 1) {
+				value = counts.on === 1 ? 1 : 0;
+			}
+			if (value === -1) {
+				continue;
+			}
+			if (!this.write(src, dst, ids, value)) {
+				return null;
+			}
+			changed = true;
+		}
+		return changed;
+	}
+
+	find(parent, v) {
+		while (parent[v] !== v) {
+			parent[v] = parent[parent[v]];
+			v = parent[v];
+		}
+		return v;
+	}
+
+	cellOnCounts(state) {
+		const cellOn = new Int32Array(this.model.cellCount);
+		let unsatisfied = 0;
+		for (let c = 0; c < this.cellEdges.length; c++) {
+			const counts = this.count(state, this.cellEdges[c]);
+			cellOn[c] = counts.on;
+			const clue = this.clues[c];
+			if (clue != null && counts.on !== clue) {
+				unsatisfied++;
+			}
+		}
+		return { cellOn, unsatisfied };
+	}
+
+	closesSolution(e, chainEdges, totalOn, cells) {
+		if (chainEdges + 1 !== totalOn) {
+			return false;
+		}
+		let unsatisfied = cells.unsatisfied;
+		for (const c of e.cells) {
+			const clue = this.clues[c];
+			if (clue == null) {
+				continue;
+			}
+			if (cells.cellOn[c] !== clue) {
+				unsatisfied--;
+			}
+			if (cells.cellOn[c] + 1 !== clue) {
+				unsatisfied++;
+			}
+		}
+		return unsatisfied === 0;
+	}
+
+	applyLoopRule(src, dst) {
+		const vertexCount = this.model.vertexCount;
+		const parent = new Int32Array(vertexCount);
+		const chainEdges = new Int32Array(vertexCount);
+		const degree = new Int32Array(vertexCount);
+		for (let v = 0; v < vertexCount; v++) {
+			parent[v] = v;
+		}
+
+		let totalOn = 0;
+		let cycleVertex = -1;
+		for (const e of this.model.edges) {
+			if (src[e.id] !== 1) {
+				continue;
+			}
+			totalOn++;
+			degree[e.v1]++;
+			degree[e.v2]++;
+			const ra = this.find(parent, e.v1);
+			const rb = this.find(parent, e.v2);
+			if (ra === rb) {
+				if (cycleVertex !== -1) {
+					return null;
+				}
+				chainEdges[ra]++;
+				cycleVertex = e.v1;
+			}
+			else {
+				parent[ra] = rb;
+				chainEdges[rb] += chainEdges[ra] + 1;
+			}
+		}
+		for (let v = 0; v < vertexCount; v++) {
+			if (degree[v] > 2) {
+				return null;
+			}
+		}
+
+		const cells = this.cellOnCounts(src);
+
+		if (cycleVertex !== -1) {
+			const root = this.find(parent, cycleVertex);
+			if (chainEdges[root] !== totalOn || cells.unsatisfied > 0) {
+				return null;
+			}
+			const unknowns = [];
+			for (let id = 0; id < src.length; id++) {
+				if (src[id] === -1) {
+					unknowns.push(id);
+				}
+			}
+			if (!this.write(src, dst, unknowns, 0)) {
+				return null;
+			}
+			return unknowns.length > 0;
+		}
+
+		let changed = false;
+		for (const e of this.model.edges) {
+			if (src[e.id] !== -1) {
+				continue;
+			}
+			if (degree[e.v1] !== 1 || degree[e.v2] !== 1) {
+				continue;
+			}
+			const ra = this.find(parent, e.v1);
+			const rb = this.find(parent, e.v2);
+			if (ra !== rb) {
+				continue;
+			}
+			if (this.closesSolution(e, chainEdges[ra], totalOn, cells)) {
+				continue;
+			}
+			if (!this.write(src, dst, [e.id], 0)) {
+				return null;
+			}
+			changed = true;
+		}
+		return changed;
 	}
 }
