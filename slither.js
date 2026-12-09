@@ -36,6 +36,14 @@ class SlitherConnector extends Coords2D {
 	static DISABLED_HOR = 4;
 	static DISABLED_VER = 8;
 
+	static key(orient, x, y) {
+		return orient + ':' + x + ',' + y;
+	}
+
+	get key() {
+		return SlitherConnector.key(this.orient, this.x, this.y);
+	}
+
 	constructor(x, y, orient) {
 		super(x, y);
 		this.orient = orient;
@@ -109,7 +117,6 @@ class Slither extends CanvasGame {
 		this.enableds = [];
 		this.disableds = [];
 		this.realLevel = false;
-		this.cheated = false;
 		this.cheatConns = new Set();
 		this.hintConn = null;
 
@@ -135,10 +142,6 @@ class Slither extends CanvasGame {
 	}
 
 	getConnectionColor() {
-		if (this.builder) {
-			return this.builder.path.length >= this.builder.minPoints ? 'green' : 'red';
-		}
-
 		return this.m_bGameOver ? '#555' : '#888';
 	}
 
@@ -326,31 +329,108 @@ class Slither extends CanvasGame {
 	}
 
 	getScore() {
-		return {
+		const score = {
 			time: this.getTime(),
 			moves: this.enableds.length,
-			level: this.getLevelInt(),
+			level: 0,
 		};
+		if (this.realLevel) {
+			score.level = this.getLevelInt();
+		}
+		else {
+			score.size = this.width;
+		}
+		return score;
 	}
 
 	quickSave() {
-		localStorage.setItem('slitherQuickSave', this.exportBoard());
+		localStorage.setItem('slitherQuickSave', this.quickLevelId() + '-' + this.exportBoard());
+		this.updateIndicators();
 	}
 
 	quickLoad() {
-		const saved = localStorage.getItem('slitherQuickSave');
-		if (saved) {
-			this.loadLevel(this.levelNum, false);
-			this.importBoard(saved);
+		const saved = this.getQuickSaved();
+		if (!saved) {
+			this.updateIndicators();
+			return;
 		}
+		this.restart();
+		this.importBoard(saved[1]);
 	}
 
 	getAutoSaved() {
-		const saved = localStorage.getItem('slitherAutoSave');
-		if (!saved) return null;
+		const saved = this.readSaved('slitherAutoSave');
+		if (!saved) {
+			return null;
+		}
+		const map = this.getLevel(saved[0]);
+		if (!this.boardFitsMap(map, saved[1])) {
+			localStorage.removeItem('slitherAutoSave');
+			return null;
+		}
+		return saved;
+	}
 
-		const [difc, n, board] = saved.split('-');
-		return [difc + '-' + n, board];
+	clearOwnAutoSave() {
+		if (!this.realLevel) {
+			return;
+		}
+		const saved = this.getAutoSaved();
+		if (saved && saved[0] === this.levelNum) {
+			localStorage.removeItem('slitherAutoSave');
+		}
+	}
+
+	getQuickSaved() {
+		const saved = this.readSaved('slitherQuickSave');
+		if (!saved) {
+			return null;
+		}
+		const sameLevel = saved[0] === this.quickLevelId();
+		if (!sameLevel || !this.boardFitsMap(this.currentMap(), saved[1])) {
+			localStorage.removeItem('slitherQuickSave');
+			return null;
+		}
+		return saved;
+	}
+
+	quickLevelId() {
+		if (this.realLevel) {
+			return this.levelNum;
+		}
+		return 'gen-' + this.width;
+	}
+
+	currentMap() {
+		if (this.realLevel) {
+			return this.getLevel(this.levelNum);
+		}
+		return this.generatedMap;
+	}
+
+	readSaved(key) {
+		const saved = localStorage.getItem(key);
+		if (!saved) {
+			return null;
+		}
+		const parts = saved.split('-');
+		if (parts.length !== 3 || !/^[A-P]*$/.test(parts[2])) {
+			localStorage.removeItem(key);
+			return null;
+		}
+		const lvl = parts[0] + '-' + parts[1];
+		return [lvl, parts[2]];
+	}
+
+	boardFitsMap(map, board) {
+		if (!map) {
+			return false;
+		}
+		const lengths = map.map(row => row.length);
+		const width = Math.max(...lengths);
+		const height = map.length;
+		const expected = (width + 1) * (height + 1) - 1;
+		return board.length === expected;
 	}
 
 	loadFromSaved() {
@@ -485,8 +565,35 @@ class Slither extends CanvasGame {
 		}
 
 		this.changed = true;
+		this.updateIndicators();
 
 		return true;
+	}
+
+	updateIndicators() {
+		$('#cheat').classList.toggle('cheating', this.m_bCheating);
+		this.markGeneratedLevel();
+		for (const button of $$('[data-level-nav]')) {
+			button.disabled = !this.realLevel;
+		}
+		$('#load').disabled = !this.getQuickSaved();
+	}
+
+	markGeneratedLevel() {
+		const select = $('#level');
+		const old = select.querySelector('option[data-generated]');
+		if (old) {
+			old.remove();
+		}
+		if (this.realLevel) {
+			return;
+		}
+		const option = document.createElement('option');
+		option.dataset.generated = '1';
+		option.value = '';
+		option.textContent = 'generated ' + this.width + 'x' + this.height;
+		select.prepend(option);
+		select.value = '';
 	}
 
 	loadMap(map) {
@@ -512,12 +619,37 @@ class Slither extends CanvasGame {
 		const connectors = builder.makeConnections();
 		const full = this.clueMap(connectors, size, size);
 		const map = SlitherSolver.dig(full, size, size);
+		localStorage.removeItem('slitherQuickSave');
 
+		this.loadGenerated(map);
+	}
+
+	loadGenerated(map) {
 		const lvl = this.levelNum;
 		this.loadMap(map);
 		this.levelNum = lvl;
-		this.m_bGameOver = false;
+		this.generatedMap = map;
 		this.changed = true;
+		this.updateIndicators();
+	}
+
+	restart() {
+		const startedAt = this.m_iStartTime;
+		if (this.realLevel) {
+			this.loadLevel(this.levelNum, false);
+		}
+		else if (this.generatedMap) {
+			this.loadGenerated(this.generatedMap);
+		}
+		this.resumeTime(startedAt);
+	}
+
+	resumeTime(startedAt) {
+		if (!startedAt) {
+			return;
+		}
+		this.startTime();
+		this.m_iStartTime = startedAt;
 	}
 
 	generateWithBuilder(size) {
@@ -543,26 +675,6 @@ console.log('size', size, 'attempts', attempts);
 		const ok = builder.build();
 console.log('size', size, 'backtracks', builder.backtracks, 'restarts', builder.restarts);
 		return builder;
-	}
-
-	createLevelStep() {
-		this.m_bGameOver = true;
-		if (!this.builder) {
-			this.builder = new SlitherBuilder(5, 5);
-			this.builder.randomStart();
-		}
-		else {
-			this.builder.walk();
-			if (this.builder.done) {
-				setTimeout(() => alert(this.builder.success() ? 'SUCCESS' : 'failed'), 100);
-			}
-		}
-console.log(this.builder);
-
-		this.loadMap(this.builder.createEmptyMap());
-		this.enableds = this.builder.makeConnections();
-		this.paint();
-		this.drawDot(this.scale(this.builder.start), {color: 'red'});
 	}
 
 	getLevel(lvl) {
@@ -622,8 +734,7 @@ console.log(this.builder);
 	clueMap(connectors, width, height) {
 		const present = new Set();
 		connectors.forEach(conn => {
-			const key = conn.x + ',' + conn.y + ',' + conn.orient;
-			present.add(key);
+			present.add(conn.key);
 		});
 
 		const rows = [];
@@ -631,10 +742,10 @@ console.log(this.builder);
 			let row = '';
 			for (let x = 0; x < width; x++) {
 				const edges = [
-					x + ',' + y + ',hor',
-					x + ',' + y + ',ver',
-					x + ',' + (y + 1) + ',hor',
-					(x + 1) + ',' + y + ',ver',
+					SlitherConnector.key('hor', x, y),
+					SlitherConnector.key('ver', x, y),
+					SlitherConnector.key('hor', x, y + 1),
+					SlitherConnector.key('ver', x + 1, y),
 				];
 				let n = 0;
 				for (const key of edges) {
@@ -661,9 +772,6 @@ console.log(this.builder);
 		return grid.map(row => row.join(''));
 	}
 
-	connKey(conn) {
-		return conn.orient + ':' + conn.x + ',' + conn.y;
-	}
 
 	cheat() {
 		const map = this.conditionsToMap();
@@ -681,10 +789,11 @@ console.log('cheat', hint);
 		if (!conn) {
 			return false;
 		}
-		this.cheated = true;
+		this.m_bCheating = true;
 		this.setConnector(conn, hint.value);
 		this.hintConn = conn;
 		this.changed = true;
+		this.updateIndicators();
 		return true;
 	}
 
@@ -702,10 +811,8 @@ console.log('cheat', hint);
 	}
 
 	connectorForEdge(edge) {
-		const orient = edge.type === 'h' ? 'hor' : 'ver';
-		const key = orient + ':' + edge.x + ',' + edge.y;
 		for (const conn of this.connectors) {
-			if (this.connKey(conn) === key) {
+			if (conn.key === edge.key) {
 				return conn;
 			}
 		}
@@ -766,8 +873,8 @@ console.log('cheat', hint);
 		this.startWinCheck(200).then(() => {
 			if (this.m_bGameOver) {
 				this.changed = true;
-				localStorage.removeItem('slitherAutoSave');
-				if (this.realLevel && !this.cheated) {
+				this.clearOwnAutoSave();
+				if (this.realLevel && !this.m_bCheating) {
 					this.markCompleted();
 					this.createGame();
 					$('#level').value = this.levelNum;
@@ -884,7 +991,7 @@ console.log('cheat', hint);
 		});
 
 		$('#restart').on('click', e => {
-			this.loadLevel(this.levelNum, false);
+			this.restart();
 		});
 
 		$('#create').on('click', e => {
@@ -1019,10 +1126,6 @@ class SlitherBuilder {
 			conns.push(SlitherConnector.fromPoints(from, to));
 		}
 		return conns;
-	}
-
-	createEmptyMap() {
-		return Array(this.height).fill(0).map(() => ' '.repeat(this.width));
 	}
 }
 
@@ -1176,20 +1279,9 @@ class SlitherBuilder2 {
 
 		return conns;
 	}
-
-	createEmptyMap() {
-		return Array(this.height).fill(0).map(() => ' '.repeat(this.width));
-	}
 }
 
 class SlitherSolver {
-	constructor(clues, width, height) {
-		this.width = width;
-		this.height = height;
-		this.clues = clues;
-		this.model = SlitherSolver.buildModel(width, height);
-	}
-
 	static buildModel(width, height) {
 		const edges = [];
 		const edgeIndex = {};
@@ -1202,7 +1294,7 @@ class SlitherSolver {
 		}
 		function addEdge(type, x, y, v1, v2, cells) {
 			const id = edges.length;
-			const key = type + ':' + x + ',' + y;
+			const key = SlitherConnector.key(type, x, y);
 			edgeIndex[key] = id;
 			edges.push({ id, key, type, x, y, v1, v2, cells });
 		}
@@ -1216,7 +1308,7 @@ class SlitherSolver {
 				if (y <= height - 1) {
 					cells.push(cellId(x, y));
 				}
-				addEdge('h', x, y, vertexId(x, y), vertexId(x + 1, y), cells);
+				addEdge('hor', x, y, vertexId(x, y), vertexId(x + 1, y), cells);
 			}
 		}
 		for (let y = 0; y < height; y++) {
@@ -1228,7 +1320,7 @@ class SlitherSolver {
 				if (x <= width - 1) {
 					cells.push(cellId(x, y));
 				}
-				addEdge('v', x, y, vertexId(x, y), vertexId(x, y + 1), cells);
+				addEdge('ver', x, y, vertexId(x, y), vertexId(x, y + 1), cells);
 			}
 		}
 
@@ -1296,235 +1388,14 @@ class SlitherSolver {
 
 			const map = grid.map(row => row.join(''));
 			const clues = SlitherSolver.cluesFromMap(map, width, height);
-			const solver = new SlitherSolver(clues, width, height);
-			const res = solver.countSolutions(2);
+			const deducer = new SlitherDeducer(clues, width, height);
 
-			if (res.aborted || res.count !== 1) {
+			if (!deducer.solves()) {
 				grid[y][x] = saved;
 			}
 		}
 
 		return grid.map(row => row.join(''));
-	}
-
-	addToOrder(order, seen, key) {
-		const id = this.model.edgeIndex[key];
-		if (id == null) {
-			return;
-		}
-		if (seen[id]) {
-			return;
-		}
-		seen[id] = true;
-		order.push(id);
-	}
-
-	edgeOrder() {
-		const seen = new Array(this.model.edges.length).fill(false);
-		const order = [];
-		for (let y = 0; y < this.height; y++) {
-			for (let x = 0; x < this.width; x++) {
-				this.addToOrder(order, seen, 'h:' + x + ',' + y);
-				this.addToOrder(order, seen, 'h:' + x + ',' + (y + 1));
-				this.addToOrder(order, seen, 'v:' + x + ',' + y);
-				this.addToOrder(order, seen, 'v:' + (x + 1) + ',' + y);
-			}
-		}
-		for (let i = 0; i < this.model.edges.length; i++) {
-			if (!seen[i]) {
-				seen[i] = true;
-				order.push(i);
-			}
-		}
-		return order;
-	}
-
-	countSolutions(limit = 2, nodeBudget = 2000000) {
-		const model = this.model;
-		this.limit = limit;
-		this.nodeBudget = nodeBudget;
-		this.nodes = 0;
-		this.aborted = false;
-
-		this.vOn = new Array(model.vertexCount).fill(0);
-		this.vUnd = new Array(model.vertexCount).fill(0);
-		this.cOn = new Array(model.cellCount).fill(0);
-		this.cUnd = new Array(model.cellCount).fill(0);
-
-		for (const e of model.edges) {
-			this.vUnd[e.v1]++;
-			this.vUnd[e.v2]++;
-			for (const c of e.cells) {
-				this.cUnd[c]++;
-			}
-		}
-
-		this.state = new Array(model.edges.length).fill(0);
-		this.order = this.edgeOrder();
-		this.result = { count: 0, first: null };
-
-		this.decide(0);
-
-		return { count: this.result.count, first: this.result.first, aborted: this.aborted };
-	}
-
-	decide(pos) {
-		if (this.aborted) {
-			return;
-		}
-		if (this.result.count >= this.limit) {
-			return;
-		}
-		this.nodes++;
-		if (this.nodes > this.nodeBudget) {
-			this.aborted = true;
-			return;
-		}
-
-		if (pos === this.order.length) {
-			if (this.isSingleLoop()) {
-				this.result.count++;
-				if (!this.result.first) {
-					this.result.first = this.state.slice();
-				}
-			}
-			return;
-		}
-
-		const e = this.model.edges[this.order[pos]];
-		for (const on of [false, true]) {
-			const ok = this.applyEdge(e, on);
-			if (ok) {
-				this.state[e.id] = on ? 1 : 0;
-				this.decide(pos + 1);
-			}
-			this.undoEdge(e, on);
-			if (this.aborted) {
-				return;
-			}
-			if (this.result.count >= this.limit) {
-				return;
-			}
-		}
-	}
-
-	applyEdge(e, on) {
-		this.vUnd[e.v1]--;
-		this.vUnd[e.v2]--;
-		for (const c of e.cells) {
-			this.cUnd[c]--;
-		}
-		if (on) {
-			this.vOn[e.v1]++;
-			this.vOn[e.v2]++;
-			for (const c of e.cells) {
-				this.cOn[c]++;
-			}
-		}
-		return this.viable(e);
-	}
-
-	undoEdge(e, on) {
-		this.vUnd[e.v1]++;
-		this.vUnd[e.v2]++;
-		for (const c of e.cells) {
-			this.cUnd[c]++;
-		}
-		if (on) {
-			this.vOn[e.v1]--;
-			this.vOn[e.v2]--;
-			for (const c of e.cells) {
-				this.cOn[c]--;
-			}
-		}
-	}
-
-	viable(e) {
-		for (const v of [e.v1, e.v2]) {
-			if (this.vOn[v] > 2) {
-				return false;
-			}
-			if (this.vOn[v] === 1 && this.vUnd[v] === 0) {
-				return false;
-			}
-		}
-		for (const c of e.cells) {
-			const clue = this.clues[c];
-			if (clue == null) {
-				continue;
-			}
-			if (this.cOn[c] > clue) {
-				return false;
-			}
-			if (this.cOn[c] + this.cUnd[c] < clue) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	pushAdj(map, vertex, edge) {
-		if (!map.has(vertex)) {
-			map.set(vertex, []);
-		}
-		map.get(vertex).push(edge);
-	}
-
-	isSingleLoop() {
-		const onEdges = [];
-		for (const e of this.model.edges) {
-			if (this.state[e.id] === 1) {
-				onEdges.push(e);
-			}
-		}
-		if (onEdges.length === 0) {
-			return false;
-		}
-
-		const vAdj = new Map();
-		for (const e of onEdges) {
-			this.pushAdj(vAdj, e.v1, e);
-			this.pushAdj(vAdj, e.v2, e);
-		}
-		for (const list of vAdj.values()) {
-			if (list.length !== 2) {
-				return false;
-			}
-		}
-
-		const startEdge = onEdges[0];
-		let comeEdge = startEdge;
-		let curVertex = startEdge.v2;
-		let visited = 1;
-		while (curVertex !== startEdge.v1) {
-			const list = vAdj.get(curVertex);
-			let nextEdge = list[0];
-			if (nextEdge === comeEdge) {
-				nextEdge = list[1];
-			}
-			comeEdge = nextEdge;
-			if (nextEdge.v1 === curVertex) {
-				curVertex = nextEdge.v2;
-			}
-			else {
-				curVertex = nextEdge.v1;
-			}
-			visited++;
-			if (visited > onEdges.length) {
-				return false;
-			}
-		}
-		return visited === onEdges.length;
-	}
-
-	onEdges(state) {
-		const edges = [];
-		for (const e of this.model.edges) {
-			if (state[e.id] === 1) {
-				edges.push(e);
-			}
-		}
-		return edges;
 	}
 }
 
@@ -1555,7 +1426,7 @@ class SlitherDeducer {
 	}
 
 	edgeMid(e) {
-		if (e.type === 'h') {
+		if (e.type === 'hor') {
 			return { x: e.x + 0.5, y: e.y };
 		}
 		return { x: e.x, y: e.y + 0.5 };
@@ -1580,8 +1451,7 @@ class SlitherDeducer {
 	}
 
 	edgeId(orient, x, y) {
-		const type = orient === 'hor' ? 'h' : 'v';
-		return this.model.edgeIndex[type + ':' + x + ',' + y];
+		return this.model.edgeIndex[SlitherConnector.key(orient, x, y)];
 	}
 
 	findHint(player) {
@@ -1614,6 +1484,24 @@ class SlitherDeducer {
 			}
 		}
 		return null;
+	}
+
+	solves() {
+		const state = this.emptyState();
+		for (let step = 0; step < state.length; step++) {
+			if (!this.propagate(state)) {
+				return false;
+			}
+			if (!state.includes(-1)) {
+				return true;
+			}
+			const forced = this.guessHint(state);
+			if (!forced) {
+				return false;
+			}
+			state[forced.edge] = forced.value;
+		}
+		return false;
 	}
 
 	propagate(state) {

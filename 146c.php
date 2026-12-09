@@ -47,6 +47,10 @@ canvas {
 button, select, input {
 	padding: 6px 10px;
 }
+#cheat.cheating {
+	background-color: #c33;
+	color: #fff;
+}
 </style>
 </head>
 
