@@ -103,6 +103,7 @@ class Slither extends CanvasGame {
 	static OFFSET = 20;
 	static WHITESPACE = 3;
 	static SQUARE = 60;
+	static CREATE_ATTEMPTS = 20;
 
 	reset() {
 		super.reset();
@@ -613,15 +614,32 @@ class Slither extends CanvasGame {
 
 	createLevel(size) {
 		// const size = 5 + parseInt(Math.random() * 8);
-		// const builder = this.generateWithBuilder2(size);
-		const builder = this.generateWithBuilder(size);
-
-		const connectors = builder.makeConnections();
-		const full = this.clueMap(connectors, size, size);
-		const map = SlitherSolver.dig(full, size, size);
+		let map;
+		for (let attempt = 1; attempt <= Slither.CREATE_ATTEMPTS; attempt++) {
+			const full = this.generateFullClues(size);
+			map = SlitherSolver.dig(full, size, size);
+			const fullyNumbered = map.join('') === full.join('');
+console.log('create attempt', attempt, 'fullyNumbered', fullyNumbered);
+			if (!fullyNumbered) {
+				break;
+			}
+		}
 		localStorage.removeItem('slitherQuickSave');
 
+		const clues = SlitherSolver.cluesFromMap(map, size, size);
+		const deducer = new SlitherDeducer(clues, size, size);
+		const solved = deducer.solves();
+		const stats = deducer.stats;
+console.log('solved', solved, 'rounds', stats.rounds, 'firstGuessAfter', stats.firstGuessAfter, 'guesses', stats.guesses, 'guessRounds', stats.guessRounds, 'maxGuessRounds', stats.maxGuessRounds);
+
 		this.loadGenerated(map);
+	}
+
+	generateFullClues(size) {
+		// const builder = this.generateWithBuilder2(size);
+		const builder = this.generateWithBuilder(size);
+		const connectors = builder.makeConnections();
+		return this.clueMap(connectors, size, size);
 	}
 
 	loadGenerated(map) {
@@ -1282,6 +1300,8 @@ class SlitherBuilder2 {
 }
 
 class SlitherSolver {
+	static MAX_GUESS_ROUNDS = 8;
+
 	static buildModel(width, height) {
 		const edges = [];
 		const edgeIndex = {};
@@ -1390,7 +1410,10 @@ class SlitherSolver {
 			const clues = SlitherSolver.cluesFromMap(map, width, height);
 			const deducer = new SlitherDeducer(clues, width, height);
 
-			if (!deducer.solves()) {
+			const solved = deducer.solves();
+			const tooHard = deducer.stats.maxGuessRounds > SlitherSolver.MAX_GUESS_ROUNDS;
+			const guessFirst = deducer.stats.firstGuessAfter === 0;
+			if (!solved || tooHard || guessFirst) {
 				grid[y][x] = saved;
 			}
 		}
@@ -1479,17 +1502,30 @@ class SlitherDeducer {
 				const trial = player.slice();
 				trial[id] = value;
 				if (!this.propagate(trial)) {
-					return { edge: id, value: 1 - value };
+					return { edge: id, value: 1 - value, rounds: this.lastRounds };
 				}
 			}
 		}
 		return null;
 	}
 
+	countOn(state) {
+		let on = 0;
+		for (const value of state) {
+			if (value === 1) {
+				on++;
+			}
+		}
+		return on;
+	}
+
 	solves() {
+		this.stats = { rounds: 0, firstGuessAfter: null, guesses: 0, guessRounds: 0, maxGuessRounds: 0 };
 		const state = this.emptyState();
 		for (let step = 0; step < state.length; step++) {
-			if (!this.propagate(state)) {
+			const consistent = this.propagate(state);
+			this.stats.rounds += this.lastRounds;
+			if (!consistent) {
 				return false;
 			}
 			if (!state.includes(-1)) {
@@ -1499,21 +1535,30 @@ class SlitherDeducer {
 			if (!forced) {
 				return false;
 			}
+			if (this.stats.guesses === 0) {
+				this.stats.firstGuessAfter = this.countOn(state);
+			}
+			this.stats.guesses++;
+			this.stats.guessRounds += forced.rounds;
+			this.stats.maxGuessRounds = Math.max(this.stats.maxGuessRounds, forced.rounds);
 			state[forced.edge] = forced.value;
 		}
 		return false;
 	}
 
 	propagate(state) {
+		this.lastRounds = 0;
 		for (let i = 0; i <= state.length; i++) {
 			const next = state.slice();
 			const changed = this.round(state, next);
 			if (changed === null) {
+				this.lastRounds++;
 				return false;
 			}
 			if (!changed) {
 				return true;
 			}
+			this.lastRounds++;
 			state.set(next);
 		}
 		return true;
@@ -1651,7 +1696,7 @@ class SlitherDeducer {
 	}
 
 	closesSolution(e, chainEdges, totalOn, cells) {
-		if (chainEdges + 1 !== totalOn) {
+		if (chainEdges !== totalOn) {
 			return false;
 		}
 		let unsatisfied = cells.unsatisfied;
