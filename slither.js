@@ -176,17 +176,17 @@ class Slither extends CanvasGame {
 		const right = this.scale(this.width);
 		const bottom = this.scale(this.height);
 
-		for (let i = 0; i <= this.height; i++) {
-			const y = this.scale(i);
-			this.drawGridLine(new Coords2D(Slither.WHITESPACE, y), new Coords2D(Slither.OFFSET, y));
-			this.drawGridLine(new Coords2D(right, y), new Coords2D(this.canvas.width - Slither.WHITESPACE, y));
-		}
+		// for (let i = 0; i <= this.height; i++) {
+		// 	const y = this.scale(i);
+		// 	this.drawGridLine(new Coords2D(Slither.WHITESPACE, y), new Coords2D(Slither.OFFSET, y));
+		// 	this.drawGridLine(new Coords2D(right, y), new Coords2D(this.canvas.width - Slither.WHITESPACE, y));
+		// }
 
-		for (let i = 0; i <= this.width; i++) {
-			const x = this.scale(i);
-			this.drawGridLine(new Coords2D(x, Slither.WHITESPACE), new Coords2D(x, Slither.OFFSET));
-			this.drawGridLine(new Coords2D(x, bottom), new Coords2D(x, this.canvas.height - Slither.WHITESPACE));
-		}
+		// for (let i = 0; i <= this.width; i++) {
+		// 	const x = this.scale(i);
+		// 	this.drawGridLine(new Coords2D(x, Slither.WHITESPACE), new Coords2D(x, Slither.OFFSET));
+		// 	this.drawGridLine(new Coords2D(x, bottom), new Coords2D(x, this.canvas.height - Slither.WHITESPACE));
+		// }
 
 		this.connectors.forEach(conn => {
 			if (!this.disableds.includes(conn)) {
@@ -865,7 +865,7 @@ console.log('cheat', hint);
 	}
 
 	toggleXabled(conn, inList, checkList, human = true) {
-		if (this[checkList].includes(conn)) return;
+		if (this[checkList].includes(conn)) return false;
 
 		const i = this[inList].indexOf(conn);
 		if (i != -1) {
@@ -884,6 +884,7 @@ console.log('cheat', hint);
 		}
 
 		this.changed = true;
+		return true;
 	}
 
 	toggleEnabled(conn, human = true) {
@@ -902,7 +903,7 @@ console.log('cheat', hint);
 	}
 
 	toggleDisabled(conn, human = true) {
-		this.toggleXabled(conn, 'disableds', 'enableds', human);
+		return this.toggleXabled(conn, 'disableds', 'enableds', human);
 	}
 
 	exportBoard() {
@@ -980,8 +981,8 @@ console.log('cheat', hint);
 		this.startTime();
 
 		const conn = this.findConnector(C);
-		if (conn) {
-			this.toggleDisabled(conn);
+		if (conn && this.toggleDisabled(conn)) {
+			this.flashCanvas();
 		}
 	}
 
@@ -1028,6 +1029,14 @@ console.log('cheat', hint);
 			e.preventDefault();
 			this.handleContextClick(e.subjectXY);
 		});
+	}
+
+	flashCanvas() {
+		this.canvas.classList.add('flash');
+		clearTimeout(this.flashTimer);
+		this.flashTimer = setTimeout(() => {
+			this.canvas.classList.remove('flash');
+		}, 150);
 	}
 
 	createGame() {

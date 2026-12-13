@@ -37,6 +37,9 @@ canvas {
 	touch-action: none;
 	user-select: none;
 }
+canvas.flash {
+	background-color: #aacd93;
+}
 .meta {
 	min-width: 300px;
 	max-width: 500px;
