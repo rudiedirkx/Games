@@ -103,7 +103,11 @@ class Slither extends CanvasGame {
 	static OFFSET = 20;
 	static WHITESPACE = 3;
 	static SQUARE = 60;
+
 	static CREATE_ATTEMPTS = 20;
+	static SHOW_BUILT_LOOP = false;
+	static BUILDER = 1;
+	static MIN_COVERAGE = 0.8;
 
 	reset() {
 		super.reset();
@@ -120,6 +124,7 @@ class Slither extends CanvasGame {
 		this.realLevel = false;
 		this.cheatConns = new Set();
 		this.hintConn = null;
+		this.showingLoop = false;
 
 		// Drawing cache
 		this.roundedCorners = [];
@@ -143,7 +148,17 @@ class Slither extends CanvasGame {
 	}
 
 	getConnectionColor() {
+		if (this.showingLoop) {
+			return '#6af';
+		}
 		return this.m_bGameOver ? '#555' : '#888';
+	}
+
+	getConnectionWidth() {
+		if (this.showingLoop) {
+			return 4;
+		}
+		return 8;
 	}
 
 	drawContent() {
@@ -219,14 +234,15 @@ class Slither extends CanvasGame {
 			from = conn.fromTrimmed;
 		}
 
-		this.drawLine(this.scale(from), this.scale(to), {color, width: 8});
+		const width = this.getConnectionWidth();
+		this.drawLine(this.scale(from), this.scale(to), {color, width});
 	}
 
 	drawRoundedCorners() {
 		const color = this.getConnectionColor();
 
 		this.ctx.strokeStyle = color;
-		this.ctx.lineWidth = 8;
+		this.ctx.lineWidth = this.getConnectionWidth();
 
 		this.roundedCorners.forEach(corner => {
 			const C = this.scale(corner.center);
@@ -240,7 +256,7 @@ class Slither extends CanvasGame {
 	}
 
 	drawDots() {
-		const color = this.getConnectionColor();
+		const color = this.showingLoop ? '#888' : this.getConnectionColor();
 		for (var y = 0; y <= this.height; y++) {
 			for (var x = 0; x <= this.width; x++) {
 				const C = new Coords2D(x, y);
@@ -256,7 +272,8 @@ class Slither extends CanvasGame {
 		this.ctx.textBaseline = 'middle';
 		this.conditions.forEach(cond => {
 			const C = this.scale(cond.add(new Coords2D(0.5, 0.5)));
-			const color = this.countConnections(cond) == cond.number ? 'white' : 'black';
+			const done = this.showingLoop ? cond.number == 0 : this.countConnections(cond) == cond.number;
+			const color = done ? 'white' : 'black';
 			this.drawText(C, cond.number, {size: 35, color});
 		});
 	}
@@ -364,7 +381,7 @@ class Slither extends CanvasGame {
 		if (!saved) {
 			return null;
 		}
-		const map = this.getLevel(saved[0]);
+		const map = this.savedMap(saved[0]);
 		if (!this.boardFitsMap(map, saved[1])) {
 			localStorage.removeItem('slitherAutoSave');
 			return null;
@@ -372,14 +389,30 @@ class Slither extends CanvasGame {
 		return saved;
 	}
 
+	autoSave() {
+		localStorage.setItem('slitherAutoSave', this.quickLevelId() + '-' + this.exportBoard());
+	}
+
 	clearOwnAutoSave() {
-		if (!this.realLevel) {
-			return;
-		}
 		const saved = this.getAutoSaved();
-		if (saved && saved[0] === this.levelNum) {
+		if (saved && saved[0] === this.quickLevelId()) {
 			localStorage.removeItem('slitherAutoSave');
 		}
+	}
+
+	savedMap(lvl) {
+		if (lvl.startsWith('gen-')) {
+			return this.readGeneratedMap();
+		}
+		return this.getLevel(lvl);
+	}
+
+	readGeneratedMap() {
+		const raw = localStorage.getItem('slitherGenerated');
+		if (!raw) {
+			return null;
+		}
+		return raw.split(',');
 	}
 
 	getQuickSaved() {
@@ -439,6 +472,11 @@ class Slither extends CanvasGame {
 		if (!saved) return false;
 
 		const [lvl, board] = saved;
+		if (lvl.startsWith('gen-')) {
+			this.loadGenerated(this.readGeneratedMap());
+			this.importBoard(board);
+			return true;
+		}
 		return this.loadLevel(lvl);
 	}
 
@@ -625,6 +663,7 @@ console.log('create attempt', attempt, 'fullyNumbered', fullyNumbered);
 			}
 		}
 		localStorage.removeItem('slitherQuickSave');
+		localStorage.setItem('slitherGenerated', map.join(','));
 
 		const clues = SlitherSolver.cluesFromMap(map, size, size);
 		const deducer = new SlitherDeducer(clues, size, size);
@@ -633,13 +672,37 @@ console.log('create attempt', attempt, 'fullyNumbered', fullyNumbered);
 console.log('solved', solved, 'rounds', stats.rounds, 'firstGuessAfter', stats.firstGuessAfter, 'guesses', stats.guesses, 'guessRounds', stats.guessRounds, 'maxGuessRounds', stats.maxGuessRounds);
 
 		this.loadGenerated(map);
+		this.autoSave();
+		if (Slither.SHOW_BUILT_LOOP) {
+			this.showBuiltLoop();
+		}
+	}
+
+	showBuiltLoop() {
+		const keys = new Set();
+		for (const conn of this.builtLoop) {
+			keys.add(conn.key);
+		}
+		for (const conn of this.connectors) {
+			if (keys.has(conn.key)) {
+				this.enableds.push(conn);
+			}
+		}
+		this.showingLoop = true;
+		this.m_bGameOver = true;
+		this.changed = true;
 	}
 
 	generateFullClues(size) {
-		// const builder = this.generateWithBuilder2(size);
-		const builder = this.generateWithBuilder(size);
-		const connectors = builder.makeConnections();
-		return this.clueMap(connectors, size, size);
+		let builder;
+		if (Slither.BUILDER === 2) {
+			builder = this.generateWithBuilder2(size);
+		}
+		else {
+			builder = this.generateWithBuilder(size);
+		}
+		this.builtLoop = builder.makeConnections();
+		return this.clueMap(this.builtLoop, size, size);
 	}
 
 	loadGenerated(map) {
@@ -878,9 +941,7 @@ console.log('cheat', hint);
 		if (human) {
 			this.cheatConns.delete(conn);
 			this.hintConn = null;
-		}
-		if (this.realLevel && human) {
-			localStorage.setItem('slitherAutoSave', this.levelNum + '-' + this.exportBoard());
+			this.autoSave();
 		}
 
 		this.changed = true;
@@ -1056,7 +1117,7 @@ console.log('cheat', hint);
 
 class SlitherBuilder {
 	static minPoints(width, height) {
-		return 0.9 * width * height - Math.max(width, height);
+		return Slither.MIN_COVERAGE * (width + 1) * (height + 1);
 	}
 
 	constructor(width, height) {
