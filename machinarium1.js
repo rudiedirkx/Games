@@ -61,7 +61,7 @@ class Machinarium1 extends LeveledGridGame {
 				}
 			});
 		}
-		else if ( cell.matches('.available:not(.start):not(.taken)') ) {
+		else if ( !this.m_objGrid.getElement('.start') && cell.matches('.available:not(.taken)') ) {
 			cell.addClass('start');
 			cell.addClass('taken');
 			this.markCurrent(cell);
