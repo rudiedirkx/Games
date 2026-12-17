@@ -1042,8 +1042,38 @@ console.log('cheat', hint);
 
 		const conn = this.findConnector(C);
 		if (conn && this.toggleDisabled(conn)) {
+			if (this.disableds.includes(conn)) {
+				this.disableZeroCells(conn);
+			}
 			this.flashCanvas();
 		}
+	}
+
+	disableZeroCells(conn) {
+		for (const cond of this.conditions) {
+			if (cond.number !== 0) {
+				continue;
+			}
+			const edges = this.cellConnectors(cond);
+			if (!edges.includes(conn)) {
+				continue;
+			}
+			for (const edge of edges) {
+				if (!this.disableds.includes(edge)) {
+					this.toggleDisabled(edge);
+				}
+			}
+		}
+	}
+
+	cellConnectors(cell) {
+		const keys = [
+			SlitherConnector.key('hor', cell.x, cell.y),
+			SlitherConnector.key('ver', cell.x, cell.y),
+			SlitherConnector.key('hor', cell.x, cell.y + 1),
+			SlitherConnector.key('ver', cell.x + 1, cell.y),
+		];
+		return this.connectors.filter(conn => keys.includes(conn.key));
 	}
 
 	listenControls() {
