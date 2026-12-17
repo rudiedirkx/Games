@@ -79,6 +79,7 @@ button, select, input {
 	<p>
 		<input id="create-size" type="number" min="5" max="15" />
 		<button id="create">Create</button>
+		<label><input id="create-debug" type="checkbox" /> Debug</label>
 	</p>
 </div>
 

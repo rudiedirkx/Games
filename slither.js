@@ -105,7 +105,6 @@ class Slither extends CanvasGame {
 	static SQUARE = 60;
 
 	static CREATE_ATTEMPTS = 20;
-	static SHOW_BUILT_LOOP = false;
 	static BUILDER = 1;
 	static MIN_COVERAGE = 0.8;
 
@@ -673,7 +672,7 @@ console.log('solved', solved, 'rounds', stats.rounds, 'firstGuessAfter', stats.f
 
 		this.loadGenerated(map);
 		this.autoSave();
-		if (Slither.SHOW_BUILT_LOOP) {
+		if ($('#create-debug').checked) {
 			this.showBuiltLoop();
 		}
 	}
