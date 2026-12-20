@@ -195,8 +195,32 @@ class Maze extends GridGame {
 		return this.getCell(this.getCoord(current).add(this.dir4Coords[this.dir4Names.indexOf(direction)]));
 	}
 
-	moveTo( cell ) {
+	canMove( cell, direction ) {
+		var next = this.getNext(cell, direction);
+		return next && this.validMove(cell, direction);
+	}
+
+	getExits( cell, from ) {
+		var fromIndex = this.dir4Names.indexOf(from);
+		var back = this.dir4Names[(fromIndex + 2) % 4];
+		return this.dir4Names.filter((direction) => direction != back && this.canMove(cell, direction));
+	}
+
+	followStraight( cell, direction ) {
+		while ( !cell.hasClass('end') ) {
+			var exits = this.getExits(cell, direction);
+			if ( exits.length != 1 || exits[0] != direction ) {
+				break;
+			}
+			cell.addClass('done');
+			cell = this.getNext(cell, direction);
+		}
+		return cell;
+	}
+
+	moveTo( cell, direction ) {
 		this.getCurrent().removeClass('current');
+		cell = this.followStraight(cell, direction);
 		cell.addClass('current').addClass('done');
 
 		this.setMoves(this.m_iMoves + 1);
@@ -210,7 +234,7 @@ class Maze extends GridGame {
 		var current = this.getCurrent();
 		var next = this.getNext(current, direction);
 		if ( next && this.validMove(current, direction) ) {
-			this.moveTo(next);
+			this.moveTo(next, direction);
 		}
 	}
 
@@ -220,7 +244,7 @@ class Maze extends GridGame {
 		var current = this.getCurrent();
 		var direction = this.getDirection(current, cell);
 		if ( direction && this.validMove(current, direction) ) {
-			this.moveTo(cell);
+			this.moveTo(cell, direction);
 		}
 	}
 }
