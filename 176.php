@@ -9,6 +9,17 @@ $height = 4;
 $cards = call_user_func_array('array_merge', array_fill(0, 2, range('A', chr($width*$height/2+64))));
 shuffle($cards);
 
+$positions = [];
+foreach ( $cards as $i => $card ) {
+	$positions[$card][] = $i;
+}
+$tacticClicks = count($cards);
+foreach ( $positions as $pair ) {
+	if ( $pair[1] != $pair[0] + 1 ) {
+		$tacticClicks++;
+	}
+}
+
 ?>
 <style>
 table {
@@ -67,7 +78,7 @@ var clicks = 0;
 					moves: clicks,
 				});
 				setTimeout(function() {
-					alert("You win!\n\n" + clicks + " clicks");
+					alert("You win!\n\n" + clicks + " clicks (<?= $tacticClicks ?> best)");
 					setTimeout(function() {
 						location.reload();
 					}, 50);
