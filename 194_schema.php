@@ -52,11 +52,14 @@ return [
 	],
 	'updates' => [
 		'keeropkeer-1' => function($db) {
-			$db->update('keeropkeer_games', [
-				'flags' => Game::FLAG_HIDE_SCORES | Game::FLAG_SEE_ALL,
-			], [
-				'see_all' => 1,
-			]);
+			$columns = $db->columns('keeropkeer_games');
+			if (isset($columns['see_all'])) {
+				$db->update('keeropkeer_games', [
+					'flags' => Game::FLAG_HIDE_SCORES | Game::FLAG_SEE_ALL,
+				], [
+					'see_all' => 1,
+				]);
+			}
 		},
 		'keeropkeer-2' => function($db) {
 			$db->execute("
