@@ -5,11 +5,13 @@ class Blackbox extends GridGame {
 
 		this.seed = '';
 		this.beams = [];
+		this.beamNumber = 0;
 	}
 
 	resetMap() {
 		this.m_objGrid.removeClass('show-atoms');
 		this.m_objGrid.getElements('td[data-side]').attr('style', null);
+		this.m_objGrid.getElements('td[data-side]').attr('data-beam', null);
 		this.m_objGrid.getElements('td.grid').removeClass('atom').removeClass('hilite').removeClass('impossible').removeClass('beam');
 	}
 
@@ -156,17 +158,34 @@ class Blackbox extends GridGame {
 	}
 
 	finishMove(start, end, beam) {
-		start.style.backgroundColor = end.style.backgroundColor = this.randomColor();
+		if (start.data('beam')) return;
+
+		this.beamNumber++;
+		const color = this.randomColor();
+		const textColor = this.getTextColor(color);
+		for (let cell of [start, end]) {
+			cell.data('beam', this.beamNumber);
+			cell.style.backgroundColor = color;
+			cell.style.color = textColor;
+		}
 
 		// this.drawBeam(beam);
 	}
 
+	getTextColor(color) {
+		const red = parseInt(color.slice(1, 3), 16);
+		const green = parseInt(color.slice(3, 5), 16);
+		const blue = parseInt(color.slice(5, 7), 16);
+		const brightness = red * 0.299 + green * 0.587 + blue * 0.114;
+		return brightness > 128 ? 'black' : 'white';
+	}
+
 	finishMoveAbsorbed(start) {
-		start.style.backgroundColor = 'gray';
+		start.data('beam', 'H');
 	}
 
 	finishMoveSource(start) {
-		start.style.backgroundColor = 'white';
+		start.data('beam', 'R');
 	}
 
 	handleSideClick(cell) {
@@ -255,6 +274,7 @@ class Blackbox extends GridGame {
 	listenTouchDrag() {
 		var toggle = null;
 		var last = null;
+		this.m_objGrid.style.touchAction = 'none';
 		this.m_objGrid.on('touchstart', e => {
 			// e.preventDefault();
 			const td = e.target.closest('td');
@@ -265,8 +285,9 @@ class Blackbox extends GridGame {
 		this.m_objGrid.on('touchmove', e => {
 			if (toggle == null) return;
 
-			const td2 = document.elementFromPoint(e.pageX, e.pageY);
-			if (last != td2) {
+			const touch = e.touches[0];
+			const td2 = document.elementFromPoint(touch.clientX, touch.clientY);
+			if (td2 && last != td2) {
 				td2.toggleClass('impossible', toggle);
 			}
 
