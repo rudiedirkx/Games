@@ -870,10 +870,54 @@ class LeveledGridGame extends GridGame {
 			$('#level-nav').show();
 		}
 		$('#stats-level').setText(this.m_iLevel);
+		this.showCompleted();
 	}
 
 	setMaxLevel( f_level ) {
 		$('#stats-levels').setText(f_level);
+	}
+
+	getCompletedKey() {
+		return this.constructor.name + 'Completed';
+	}
+
+	getCompleted() {
+		const raw = localStorage.getItem(this.getCompletedKey());
+		if ( !raw ) {
+			return [];
+		}
+		return raw.split(',').map(n => parseInt(n));
+	}
+
+	markCompleted() {
+		const levels = this.getCompleted();
+		if ( this.m_arrCustomMap || levels.includes(this.m_iLevel) ) return;
+
+		levels.push(this.m_iLevel);
+		levels.sort((a, b) => a - b);
+		localStorage.setItem(this.getCompletedKey(), levels.join(','));
+	}
+
+	showCompleted() {
+		const completed = this.getCompleted().includes(this.m_iLevel);
+		$('#stats-completed').setText(completed ? '✓' : '');
+	}
+
+	loadFirstUnplayedLevel( numLevels ) {
+		const completed = this.getCompleted();
+		for ( let level = 1; level <= numLevels; level++ ) {
+			if ( !completed.includes(level) ) {
+				return this.loadLevel(level);
+			}
+		}
+		return this.loadLevel(1);
+	}
+
+	win() {
+		super.win();
+
+		this.markCompleted();
+		this.showCompleted();
 	}
 
 	getScore() {

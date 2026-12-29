@@ -57,6 +57,12 @@ td.wall2 {
 	margin-top			: 0;
 	margin-bottom		: 1em;
 }
+#undo-div + #level-header > :first-child {
+	margin-top			: 1em;
+}
+#level-nav {
+	white-space			: nowrap;
+}
 
 .builder #grid {
 	box-shadow			: 0 0 0 1px black;

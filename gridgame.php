@@ -41,15 +41,11 @@ if ( isset($_REQUEST['load_map']) ) {
 <table class="outside">
 	<tr>
 		<td colspan="2" class="level">
-			LEVEL <span id="stats-level">0</span> / <span id="stats-levels">0</span>
+			LEVEL <span id="stats-level">0</span> / <span id="stats-levels">0</span> <span id="stats-completed"></span>
 		</td>
 	</tr>
 	<tr>
-		<td class="inside">
-			<table class="inside" id="grid"></table>
-		</td>
 		<td>
-			<div id="level-header"></div>
 			<div id="level-nav">
 				<a href="#" onclick="return objGame.prevLevel(), false">&lt;&lt;</a>
 				&nbsp;
@@ -61,6 +57,10 @@ if ( isset($_REQUEST['load_map']) ) {
 				<br />
 				<a href="#" onclick="return objGame.undoLastMove(), false">undo</a>
 			</div>
+			<div id="level-header"></div>
+		</td>
+		<td class="inside">
+			<table class="inside" id="grid"></table>
 		</td>
 	</tr>
 	<tr>
@@ -77,7 +77,7 @@ var objGame = new <?= $jsClass ?>($('#grid'));
 <? if ( isset($_POST['import']) ): ?>
 	objGame.loadCustomMap(<?= json_encode(json_decode($_POST['import'])) ?>);
 <? else: ?>
-	objGame.loadLevel(<?= key($g_arrLevels) ?>);
+	objGame.loadFirstUnplayedLevel(<?= count($g_arrLevels) ?>);
 <? endif ?>
 objGame.listenAjax();
 objGame.listenControls();
