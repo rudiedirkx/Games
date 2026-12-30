@@ -85,9 +85,13 @@ class TheBoxMultiple extends LeveledGridGame {
 		}
 	}
 
-	createdMap( rv ) {
+	placePusher( rv ) {
 		var pusher = Coords2D.fromArray(rv.pusher);
 		this.getCell(pusher).addClass('pusher');
+	}
+
+	createdMap( rv ) {
+		this.placePusher(rv);
 
 		r.each(rv.boxes, (box) => {
 			this.getCell(Coords2D.fromArray(box)).addClass('box');
@@ -101,6 +105,19 @@ class TheBoxMultiple extends LeveledGridGame {
 }
 
 class TheBoxSingle extends TheBoxMultiple {
+
+	createField( cell, type, rv, x, y ) {
+		if ( 'b' == type ) {
+			cell.addClass('box');
+		}
+		else {
+			super.createField(cell, type, rv, x, y);
+		}
+	}
+
+	createdMap( rv ) {
+		this.placePusher(rv);
+	}
 
 	postMove(toField, nextField) {
 		if ( nextField.is('.box.target') ) {
@@ -158,7 +175,20 @@ class TheBoxEditor extends GridGameEditor {
 
 		var level = {map, boxes, pusher};
 		this.validateLevel(level);
+		if ( level.game == 'single' ) {
+			this.moveBoxesToMap(level);
+		}
 		return level;
+	}
+
+	moveBoxesToMap( level ) {
+		r.each(level.boxes, (box) => {
+			const row = level.map[box.y];
+			const before = row.slice(0, box.x);
+			const after = row.slice(box.x + 1);
+			level.map[box.y] = before + 'b' + after;
+		});
+		delete level.boxes;
 	}
 
 	validateLevel( level ) {
@@ -178,6 +208,10 @@ class TheBoxEditor extends GridGameEditor {
 			throw 'Number of targets must equal number of boxes, or be 1.';
 		}
 
+		if ( targets == 1 && level.boxes.some(box => level.map[box.y][box.x] == 't') ) {
+			throw "Box can't start on the only target.";
+		}
+
 		if ( !level.pusher ) {
 			throw 'Need pusher.';
 		}
@@ -192,9 +226,11 @@ class TheBoxEditor extends GridGameEditor {
 		r.each(level.map, row => code.push("\t\t\t'" + row + "',"));
 		code.push("\t\t],");
 		code.push("\t\t'pusher' => [" + level.pusher.join(', ') + "],");
-		code.push("\t\t'boxes' => [");
-		r.each(level.boxes, box => code.push("\t\t\t[" + box.join(', ') + "],"));
-		code.push("\t\t],");
+		if ( level.boxes ) {
+			code.push("\t\t'boxes' => [");
+			r.each(level.boxes, box => code.push("\t\t\t[" + box.join(', ') + "],"));
+			code.push("\t\t],");
+		}
 		code.push('\t],');
 		code.push('');
 		code.push('');
